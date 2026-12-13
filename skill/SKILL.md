@@ -13,7 +13,7 @@ description: 用本地 0.8B 专用模型把 AI 腔文章改写为更自然的人
 ## 前置自检（每次开跑先做，10 秒）
 ```bash
 python3 -c "import llama_cpp; print(llama_cpp.__version__)"   # 缺失→见「异常处理」E1
-ls -lh models/deaimodel_main_v1_q4_k_m.gguf                    # 534MB，缺失→E2
+ls -lh models/deaimodel_main_v1_q4_k_m.gguf                    # 534MB，缺失→E2 自动下载
 nproc; free -g | awk 'NR==2{print "mem_avail_GB="$7}'          # <3GB 可用→E3
 ```
 三项全过才继续；任一失败按「异常处理」对应条目处置。
@@ -60,7 +60,7 @@ python3 scripts/rewrite.py --in a.md --dry-run                            # 只�
 | 编号 | 场景 | 处置 |
 |---|---|---|
 | E1 | 缺 llama_cpp | `pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu`（预编译 wheel，30 秒；不要源码编译） |
-| E2 | 模型缺失 | 让用户提供 GGUF 路径并 `export DEAI_MODEL=<路径>`；无模型则明确告知无法运行，不伪造结果 |
+| E2 | 模型缺失 | 自动下载（不进 zip，运行时拉取）：`curl -L -o models/deaimodel_main_v1_q4_k_m.gguf https://github.com/Lemu777/ai-text-humanizer/releases/download/v1.0/deaimodel_main_v1_q4_k_m.gguf`（534MB，永久直链）；完成后校验 `md5sum` = 68fe846d8095bbf3c08ce402ca256293，不符则重下；网络不可达时让用户提供本地 GGUF 路径并 `export DEAI_MODEL=<路径>`，不伪造结果 |
 | E3 | 内存不足/OOM | 关掉其他进程；`--ctx 1024`；仍失败则 `--text` 分小段跑 |
 | E4 | 单段生成超时/异常 | 该段记 `fallback` 继续后续段，末尾汇总失败段号 |
 | E5 | 全部段落 fallback | 停手报告「模型对该文体无效」，附 1 段原始输出样例供判断，不硬交付 |
