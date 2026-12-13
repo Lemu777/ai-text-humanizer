@@ -7,7 +7,7 @@
 import argparse, json, os, re, sys, time
 from concurrent.futures import ProcessPoolExecutor
 
-MODEL = os.environ.get('DEAI_MODEL', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'models', 'deaimodel_main_v1_q4_k_m.gguf'))
+MODEL = os.environ.get('DEAI_MODEL', '')  # 空则走自动选档（env_detect + download_model）
 
 # ---- 统一计数规范（全项目一致）----
 def cnt(text, lang='zh'):
@@ -128,6 +128,7 @@ def main():
     ap.add_argument('--report'); ap.add_argument('--temp', type=float, default=0.82)
     ap.add_argument('--lang', default='auto'); ap.add_argument('--ctx', type=int, default=2048)
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--tier', choices=['main', 'e2b', 'e4b'], help='强制模型档位（默认按设备自动）')
     a = ap.parse_args()
     src = a.text if a.text else open(a.inp, encoding='utf-8').read()
     lang = a.lang if a.lang != 'auto' else ('en' if sum(1 for c in src if '\u4e00' <= c <= '\u9fff') / max(len(src), 1) < 0.15 else 'zh')
@@ -141,8 +142,20 @@ def main():
     if not a.out:
         ap.error('非 dry-run 时必须给 --out')
     t0 = time.time()
+    model_path = MODEL
+    n_gpu = int(os.environ.get('DEAI_NGPU', 0))
+    if not model_path:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import env_detect, download_model
+        dev = env_detect.pick()
+        model_path = download_model.ensure(a.tier or dev['tier'])
+        n_gpu = dev['n_gpu_layers']
+        if n_gpu != 0:
+            print(f"backend={dev['backend']} tier={dev['tier']} n_gpu_layers={n_gpu}", file=sys.stderr)
     from llama_cpp import Llama
-    _worker.llm = Llama(model_path=MODEL, n_ctx=a.ctx, n_threads=int(os.environ.get('DEAI_THREADS', 2)), n_batch=256, verbose=False)
+    _worker.llm = Llama(model_path=model_path, n_ctx=a.ctx, n_gpu_layers=n_gpu,
+                        n_threads=int(os.environ.get('DEAI_THREADS', max(2, (os.cpu_count() or 2) - 1))),
+                        n_batch=256, verbose=False)
     results = {}
     for args in todo:  # 串行（沙箱 3G 内存，多进程会 OOM）
         i, txt, info = _worker(args)
